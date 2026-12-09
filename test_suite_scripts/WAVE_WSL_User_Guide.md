@@ -33,6 +33,12 @@ Most users will only perform the build step once.
 * PowerShell
 * Docker Engine for Ubuntu/WSL — NOT Docker Desktop
 
+> [!IMPORTANT]
+> **iPhone and older iPad models must not be used as the DUT.** They do not
+> support Media Source Extensions (MSE); the test video will not autostart and
+> the test will time out. Current iPad models with MSE support may work, but
+> they are not part of the validated device matrix.
+
 See above links for additional details.
 
 ##### Verify the Required software installation prior to building the WAVE Test Suite
