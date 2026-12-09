@@ -22,6 +22,12 @@ If you encounter problems with an install using the interactive scripts or prefe
 - Docker Engine (WSL) — NOT Docker Desktop
 - PowerShell (Admin)
 
+> [!IMPORTANT]
+> **iPhone and older iPad models must not be used as the DUT.** They do not
+> support Media Source Extensions (MSE); the test video will not autostart and
+> the test will time out. Current iPad models with MSE support may work, but
+> they are not part of the validated device matrix.
+
 ## Quick Start Instructions
 
 #### 1 — Get test_suite_scripts

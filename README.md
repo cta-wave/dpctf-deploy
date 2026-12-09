@@ -51,12 +51,48 @@ There are three phases:
   Note: While some tests can be run without this, valid certificates are needed for tests of EME and encrypted content.
 - camera that records at 120 fps or more (AVC/h.264)
 
+#### Tested software versions
+
+The deploy repository pins the component versions below. Host patch versions
+are the documented baseline; the exact versions used for CTA staging
+validation of this release are to be confirmed.
+
+| Component | Version |
+| --- | --- |
+| dpctf-deploy | v4.0.0 |
+| Test Runner | v4.0.0 |
+| Tests | v4.0.0 |
+| Test Content | v4.0.0 |
+| Device Observation Framework | v4.0.0 |
+| Test Runner base image | `python:3.8` |
+| Observation Framework base image | `python:3.10-bookworm` |
+| Content import image | `python:3.8` |
+| Docker Engine | 20.10.6 (last version documented as tested) |
+| Docker Compose | v1.29.1 (last version documented as tested); the WSL guides use the Compose v2 plugin (`docker compose`) |
+| Docker Desktop | Not used on the WSL2 path; the guides require Docker Engine inside WSL |
+| Git | 2.x |
+| Ubuntu (recommended Linux host) | 22.04 LTS (WSL guide recommendation); 24.04 LTS is also referenced in the clean-install guide |
+| Windows (WSL2 path) | Windows 11 + WSL2 + Ubuntu 22.04 |
+| Camera | 1920×1080 at ≥120 fps, 48 kHz/16-bit audio |
+
+> [!NOTE]
+> Newer patch releases of the host tools are expected to work, but they are
+> not part of the validated matrix until confirmed. Component versions are
+> pinned by the `Makefile` and the Dockerfiles in this repository.
+
 Note: The test suite has been installed and run on other host machines with varying degrees of success. On Windows, it has been used with the free version of docker running in WSL2. It has been used on a Mac. No support or assistance is available for either of these or anything else similar. Neither of these should be attempted unless you know what you are doing or have access to someone who does. It is critical to ensure that the test runner can be contacted from the device under test and from the observation framework. This may be problematic with some combinations of virtualization technologies and network configurations.
 
 ### Device under test requirements
 
 The device under test ("DUT") needs at least one mechanism for showing an arbitrary URL in the browser to be tested. These mechanisms may be standard (e.g. including the URL in a broadcast signal) or private / proprietary.
 Note: If the DUT supports HbbTV then one possibility is to build an MPEG-2 transport stream containing the URL. One resource that may help with this specific case is https://github.com/ebu/hbbtv-dvbstream .
+
+> [!IMPORTANT]
+> **iPhone and older iPad models must not be used as the DUT.** They do not
+> support Media Source Extensions (MSE); the test video will not autostart and
+> the test will time out. Current iPad models with MSE support may work, but
+> they are not part of the validated device matrix. The same limitation
+> applies to the Windows/WSL2 guides.
 
 ### Clone repository
 
