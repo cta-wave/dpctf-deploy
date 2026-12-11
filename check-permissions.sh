@@ -1,3 +1,5 @@
+#!/bin/bash
+
 echo "Checking permissions ..."
 
 if ! [ -w $1 ]; then

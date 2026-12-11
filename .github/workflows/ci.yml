@@ -1,0 +1,39 @@
+name: CI
+
+# Runs the shell gates and a Docker build of the `base` stage on every pull
+# request and on pushes to the long-lived branches. The full image needs the
+# tests and runner sources as build args and is left to the (much slower)
+# release build.
+
+on:
+  push:
+    branches: [staging, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  shell:
+    name: shell scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Syntax check every script
+        run: |
+          bash -n check-*.sh build*.sh import-*.sh remove-tests.sh \
+            start-dns-server.sh analyse-recording.sh
+
+      - name: ShellCheck the container gates
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y shellcheck
+          shellcheck --severity=warning check-*.sh
+
+  docker-base:
+    name: docker build (base stage)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --target base -t dpctf-deploy-base:ci .
