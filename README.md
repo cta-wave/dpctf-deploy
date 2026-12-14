@@ -152,7 +152,7 @@ In the `dpctf-deploy` directory open `config.json` and enter your host IP addres
 {
   "browser_host": "web-platform.test",
   "alternate_hosts": {
-    "alt": "not.web-platform.test"
+    "alt": "not-web-platform.test"
   },
   "wave": {
     "aliases": [],
@@ -171,7 +171,7 @@ In the `dpctf-deploy` directory open `config.json` and enter your host domain or
 {
   "browser_host": "web-platform.test",
   "alternate_hosts": {
-    "alt": "not.web-platform.test"
+    "alt": "not-web-platform.test"
   },
   "wave": {
     "aliases": [],
@@ -223,7 +223,7 @@ Your `config.json` should look something like this:
 {
   "browser_host": "web-platform.test",
   "alternate_hosts": {
-    "alt": "not.web-platform.test"
+    "alt": "not-web-platform.test"
   },
   "ssl": {
     "type": "pregenerated",
