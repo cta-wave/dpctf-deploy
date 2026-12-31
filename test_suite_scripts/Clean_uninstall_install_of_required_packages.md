@@ -1,14 +1,13 @@
 ### Clean uninstall/Install of required packages.
 
-The following is a step by step Guide to uninstall and reinstall Linux, Windows WSL, and docker-ce-cli on an undated Windows 11 platform. This assumes Docker Desktop was never installed. 
+The following is a step by step Guide to uninstall and reinstall Linux, Windows WSL, and docker-ce-cli on an undated Windows 11 platform. This assumes Docker Desktop was never installed. If Docker Desktop was previously installed,  uninstall it before proceeding.  
 
 1:48 PM
-Claude responded: Uninstall
 Uninstall
 Step 1 — Shut Down WSL
-In elevated PowerShell:
+Open PowerShell as administrator:
 
-powershell
+Administrator: Windows PowerShell
 ```
 wsl --shutdown
 ```
@@ -37,7 +36,7 @@ Remove-Item "$env:USERPROFILE\.docker" -Recurse -Force -ErrorAction SilentlyCont
 ```
 
 Step 5 — Reboot
-powershell
+powershell as Administrator
 ```
 Restart-Computer
 ```
@@ -107,7 +106,7 @@ sudo tee /etc/wsl.conf <<EOF
 systemd=true
 EOF
 ```    
-Then from PowerShell:
+Then from PowerShell as Administrator:
 
 powershell
 

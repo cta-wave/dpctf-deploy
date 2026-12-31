@@ -1,4 +1,4 @@
-## WAVE Recording Analysis — Instructions
+2## WAVE Recording Analysis — Instructions
 
 The WAVE Test Suite uses two components:
 
@@ -49,7 +49,7 @@ The token (`b4c8b042-4210-11f0-9139-0242ac110002`) is the full session token fro
 To analyze a recording, open Ubuntu from the Start Menu and run:
 
 	cd /mnt/c/Users/<your_username>/test_suite_scripts
-	bash analyse_wave_recordings.sh
+	37
 
 To analyze another recording, simply re-run the same command.
 

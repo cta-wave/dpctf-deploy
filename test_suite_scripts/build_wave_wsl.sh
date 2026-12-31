@@ -11,7 +11,11 @@ fi
 BASE_DIR="/mnt/c/Users/$USER_NAME"
 REPO_DIR="$BASE_DIR/dpctf-deploy"
 
-DEFAULT_BRANCH="master"
+# Set by the full-rebuild path when the config.json being deleted contained an
+# "ssl" block, so the user can be told how to restore it once the build ends.
+SAVED_SSL_CONFIG=""
+
+DEFAULT_REF="staging"
 
 detect_compose() {
   if docker compose version >/dev/null 2>&1; then
@@ -44,6 +48,142 @@ prompt_yes_no() {
   [[ "$reply" =~ ^([Yy]|[Yy][Ee][Ss])$ ]]
 }
 
+# The guides live inside test_suite_scripts and the README tells users to read
+# them while they build, so an open guide blocks the folder rename at the end
+# of the build. Rather than failing a build that has already succeeded, the
+# script explains what is holding the folder and waits for it to be closed.
+print_scripts_lock_help() {
+  local attempt="$1"
+  echo ""
+  echo "===================================="
+  echo "PAUSED - a file in test_suite_scripts is open"
+  echo "===================================="
+  echo "The build itself has finished. This last step replaces:"
+  echo "  $SCRIPTS_DST"
+  echo "and something on Windows is holding that folder open."
+  echo ""
+  if (( attempt == 1 )); then
+    echo "Usually it is a guide you have been reading from that folder:"
+    echo "  WAVE_WSL_QuickStart_Guide.md  or  .pdf"
+    echo "  WAVE_WSL_User_Guide.md        or  .pdf"
+    echo ""
+    echo "It can also be an Explorer window showing the folder, or another"
+    echo "terminal whose current directory is inside it."
+    echo ""
+    echo "Close it and press Enter. You can reopen it immediately afterwards -"
+    echo "the folder only needs to be free for a moment."
+  else
+    echo "Still held. Closing the document is often not enough - quit the"
+    echo "application itself:"
+    echo "  your PDF reader (Acrobat, Edge, Chrome) for the .pdf guides"
+    echo "  your Markdown editor or viewer for the .md guides"
+    echo ""
+    echo "Skipping is harmless. The build is already finished, and the copy"
+    echo "can be made later with a single command."
+  fi
+  echo ""
+}
+
+# Clears SCRIPTS_DST so the copy can proceed. Returns 0 when the destination is
+# free, 1 when the user skipped or the folder could not be freed.
+clear_scripts_dst() {
+  local attempt=1
+  local reply=""
+
+  while [[ -d "$SCRIPTS_DST" ]]; do
+    if mv "$SCRIPTS_DST" "$SCRIPTS_BAK" 2>/dev/null; then
+      echo "Existing test_suite_scripts moved to:"
+      echo "  $SCRIPTS_BAK"
+      echo "Any local changes you need are in that folder."
+      return 0
+    fi
+
+    print_scripts_lock_help "$attempt"
+
+    if [[ ! -t 0 ]]; then
+      echo "This is not an interactive session, so the script cannot wait."
+      return 1
+    fi
+
+    if (( attempt >= 4 )); then
+      echo "Still held after $attempt attempts - moving on."
+      return 1
+    fi
+
+    read -r -p "Press Enter to retry, or type s to skip this step: " reply
+    if [[ "$reply" =~ ^[Ss]$ ]]; then
+      echo "Skipped at your request."
+      return 1
+    fi
+    attempt=$((attempt + 1))
+  done
+
+  return 0
+}
+
+# A full rebuild has to remove dpctf-deploy. "rm -rf" on a folder Windows is
+# holding fails PART WAY THROUGH, leaving a half-deleted repository and no
+# clone. Renaming the folder first is atomic: it either succeeds or changes
+# nothing, so a held file can be waited out with nothing damaged. The rename
+# also means the deletion itself can no longer leave the repo path occupied.
+clear_repo_dir() {
+  local attempt=1
+  local reply=""
+  local staged="${REPO_DIR}_removing_$(date +%Y%m%d_%H%M%S)"
+
+  while [[ -d "$REPO_DIR" ]]; do
+    if mv "$REPO_DIR" "$staged" 2>/dev/null; then
+      if ! rm -rf "$staged" 2>/dev/null; then
+        echo ""
+        echo "Note: the old copy could not be fully deleted and remains at:"
+        echo "  $staged"
+        echo "This does not affect the build. Delete it later at your leisure."
+      fi
+      return 0
+    fi
+
+    echo ""
+    echo "===================================="
+    echo "PAUSED - a file in dpctf-deploy is open"
+    echo "===================================="
+    echo "A full rebuild has to replace this folder, and something on Windows"
+    echo "is holding it open:"
+    echo "  $REPO_DIR"
+    echo ""
+    if (( attempt == 1 )); then
+      echo "Often it is a guide opened from dpctf-deploy\\test_suite_scripts,"
+      echo "an Explorer window showing the folder, or another terminal whose"
+      echo "current directory is inside it."
+      echo ""
+      echo "Nothing has been changed yet, so there is no hurry."
+    else
+      echo "Still held. Closing the document is often not enough - quit the"
+      echo "application itself:"
+      echo "  your PDF reader (Acrobat, Edge, Chrome) for the .pdf guides"
+      echo "  your Markdown editor or viewer for the .md guides"
+    fi
+    echo ""
+
+    if [[ ! -t 0 ]]; then
+      echo "This is not an interactive session, so the script cannot wait."
+      return 1
+    fi
+
+    if (( attempt >= 4 )); then
+      echo "Still held after $attempt attempts."
+      return 1
+    fi
+
+    read -r -p "Press Enter to retry, or type q to quit the build: " reply
+    if [[ "$reply" =~ ^[Qq]$ ]]; then
+      return 1
+    fi
+    attempt=$((attempt + 1))
+  done
+
+  return 0
+}
+
 echo ""
 echo "=== WAVE Test Suite Build Script ==="
 echo ""
@@ -65,27 +205,38 @@ fi
 
 detect_compose
 
-echo "Default repository settings:"
-echo "  BRANCH=\"$DEFAULT_BRANCH\""
-echo "  TAG=\"<none>\"   (use latest on the selected branch)"
+echo "Repository reference:"
+echo "  REF=\"$DEFAULT_REF\"   (branch name or release tag)"
 echo ""
-echo "Use 'master' for released builds or 'staging' for pre-release validation builds."
-echo "Press Enter to accept defaults, or enter a branch and optional release tag."
+echo "These scripts build the Windows/WSL2 automation path, which lives on the"
+echo "'$DEFAULT_REF' branch. Press Enter to accept '$DEFAULT_REF', or enter a"
+echo "different branch or a release tag."
 echo ""
 
-read -r -p "Enter branch [$DEFAULT_BRANCH]: " BRANCH
-BRANCH="${BRANCH:-$DEFAULT_BRANCH}"
+read -r -p "Enter branch or tag [$DEFAULT_REF]: " REF
+REF="${REF:-$DEFAULT_REF}"
 
-read -r -p "Enter tag [leave blank for latest on $BRANCH]: " TAG
+if [[ "$REF" != "$DEFAULT_REF" ]]; then
+  echo ""
+  echo "WARNING: '$REF' is not the '$DEFAULT_REF' branch."
+  echo ""
+  echo "These automation scripts are developed and validated against"
+  echo "'$DEFAULT_REF', which is where Windows/WSL2 users are directed. Other"
+  echo "branches and release tags may not contain the files or build steps that"
+  echo "these scripts expect, so the build may fail or produce an untested setup."
+  echo ""
+  echo "For a manual Windows/WSL2 build, follow the instructions at:"
+  echo "  https://github.com/cta-wave/dpctf-deploy/blob/staging/Final_Instructions_WSL2_20241220.md"
+  echo ""
+  if ! prompt_yes_no "Continue anyway using '$REF'?" "N"; then
+    echo "Build cancelled."
+    exit 0
+  fi
+fi
 
 echo ""
 echo "Using:"
-echo "  BRANCH=\"$BRANCH\""
-if [[ -n "$TAG" ]]; then
-  echo "  TAG=\"$TAG\""
-else
-  echo "  TAG=\"<none>\""
-fi
+echo "  REF=\"$REF\""
 
 # Build type prompt
 echo ""
@@ -122,9 +273,36 @@ if [[ "$BUILD_TYPE" == "1" ]]; then
     cp -r "$REPO_DIR/test_recordings" "$BACKUP_DIR/" 2>/dev/null || true
     cp -r "$REPO_DIR/results" "$BACKUP_DIR/" 2>/dev/null || true
     cp -r "$REPO_DIR/observation_results" "$BACKUP_DIR/" 2>/dev/null || true
-    echo "Note: Prior recordings, results, and observation results are in dpctf-deploy_$DATE"
+
+    # A full rebuild deletes the repository directory, which takes config.json
+    # and observation-config.ini with it. config.json is tracked in the
+    # repository, so the fresh clone restores the default copy and any "ssl"
+    # block added for HTTPS testing is lost. Keep both files and note whether
+    # an ssl block was present so the user can be told after the build.
+    cp "$REPO_DIR/config.json" "$BACKUP_DIR/" 2>/dev/null || true
+    cp "$REPO_DIR/observation-config.ini" "$BACKUP_DIR/" 2>/dev/null || true
+    if grep -q '"ssl"' "$REPO_DIR/config.json" 2>/dev/null; then
+      SAVED_SSL_CONFIG="$BACKUP_DIR/config.json"
+    fi
+
+    echo "Note: Prior recordings, results, observation results, config.json and"
+    echo "      observation-config.ini are in dpctf-deploy_$DATE"
     echo "Removing existing dpctf-deploy..."
-    rm -rf "$REPO_DIR"
+    if ! clear_repo_dir; then
+      echo ""
+      echo "===================================="
+      echo "BUILD STOPPED - nothing was changed"
+      echo "===================================="
+      echo "Your existing dpctf-deploy is intact and the containers were"
+      echo "stopped but not removed. Close whatever is holding the folder"
+      echo "and run this script again."
+      echo ""
+      echo "Your recordings, results and config.json were already copied to:"
+      echo "  $BACKUP_DIR"
+      echo "That copy is harmless and can be deleted if you prefer."
+      echo ""
+      exit 1
+    fi
   fi
 
   echo ""
@@ -133,17 +311,9 @@ if [[ "$BUILD_TYPE" == "1" ]]; then
 
   cd "$REPO_DIR"
 
-  if [[ "$BRANCH" != "master" ]]; then
-    echo ""
-    echo "Checking out branch $BRANCH"
-    git checkout "$BRANCH"
-  fi
-
-  if [[ -n "$TAG" ]]; then
-    echo ""
-    echo "Checking out tag $TAG"
-    git checkout "$TAG"
-  fi
+  echo ""
+  echo "Checking out $REF"
+  git checkout "$REF"
 
 else
 
@@ -158,12 +328,9 @@ else
 
     cd "$REPO_DIR"
 
-    if [[ "$BRANCH" != "master" ]]; then
-      git checkout "$BRANCH"
-    fi
-    if [[ -n "$TAG" ]]; then
-      git checkout "$TAG"
-    fi
+    echo ""
+    echo "Checking out $REF"
+    git checkout "$REF"
 
   else
     echo "Stopping any running Docker containers..."
@@ -175,19 +342,14 @@ else
     echo "Updating repository..."
     git fetch --tags --force origin
 
-    if [[ "$BRANCH" != "master" ]]; then
-      echo ""
-      echo "Checking out branch $BRANCH"
-      git checkout "$BRANCH"
-      git pull origin "$BRANCH" 2>/dev/null || true
-    else
-      git pull origin master 2>/dev/null || true
-    fi
+    echo ""
+    echo "Checking out $REF"
+    git checkout "$REF"
 
-    if [[ -n "$TAG" ]]; then
-      echo ""
-      echo "Checking out tag $TAG"
-      git checkout "$TAG"
+    # Pull only when REF names a remote branch. A release tag is a fixed
+    # commit, and "git pull" in detached HEAD would fail.
+    if git show-ref --verify --quiet "refs/remotes/origin/$REF"; then
+      git pull origin "$REF" 2>/dev/null || true
     fi
   fi
 
@@ -214,9 +376,12 @@ fi
 echo ""
 echo "Building image..."
 if [[ "$BUILD_SYSTEM" == "make" ]]; then
-  make import-runner
-  make import-tests
-  make build
+  # Pass the same ref to the tests and runner repositories so all three land
+  # on matching code. Previously a release tag was applied only to
+  # dpctf-deploy while the sub-repositories stayed on the branch head.
+  TESTS_BRANCH="$REF" RUNNER_BRANCH="$REF" make import-runner
+  TESTS_BRANCH="$REF" RUNNER_BRANCH="$REF" make import-tests
+  TESTS_BRANCH="$REF" RUNNER_BRANCH="$REF" make build
 else
   chmod +x build.sh
   ./build.sh
@@ -307,7 +472,20 @@ if [[ -z "$DOF_VERSION" ]]; then
   echo "or you can rebuild it yourself:"
   echo "  cd $REPO_DIR && ./build-dof.sh --reload-dof"
 elif [[ -f "$REPO_DIR/Dockerfile.dof" ]]; then
-  docker build --file Dockerfile.dof -t "dpctf-dof:$DOF_VERSION" .
+  # dof-rev is declared in Dockerfile.dof immediately above its "git clone" of
+  # the Observation Framework, purely so a changing value invalidates Docker's
+  # layer cache and the clone re-runs. Upstream's build-dof.sh passes it for
+  # --reload-dof; pass it always.
+  #
+  # Without it, Docker reuses the cached clone layer. That is harmless while
+  # Dockerfile.dof checks out a fixed tag, but silently builds stale code the
+  # moment the ref is a branch -- the same failure as import-tests.sh serving a
+  # stale local clone, where an upstream fix appeared not to have worked.
+  docker build \
+    --build-arg dof-rev="$(date +%Y%m%d%H%M%S)" \
+    --file "$REPO_DIR/Dockerfile.dof" \
+    -t "dpctf-dof:$DOF_VERSION" \
+    "$REPO_DIR"
   echo "DOF image built: dpctf-dof:$DOF_VERSION"
 else
   echo "WARNING: Dockerfile.dof not found. DOF image not built."
@@ -330,10 +508,42 @@ if [[ ! -d "$SCRIPTS_SRC" ]]; then
   exit 1
 fi
 
-echo "NOTE: Any local changes to files in test_suite_scripts/ will be overwritten."
-WIN_SCRIPTS_DST="C:\\Users\\$USER_NAME\\test_suite_scripts"
-cmd.exe /c "if exist \"$WIN_SCRIPTS_DST\" rmdir /s /q \"$WIN_SCRIPTS_DST\"" 2>/dev/null || true
-cp -r "$SCRIPTS_SRC" "$SCRIPTS_DST"
+# An existing folder is moved aside rather than deleted, so local changes are
+# recoverable. This also guarantees the destination does not exist before the
+# copy: "cp -r src dst" copies INTO dst when dst already exists, which silently
+# produces test_suite_scripts/test_suite_scripts instead of replacing it.
+SCRIPTS_BAK="${SCRIPTS_DST}_$(date +%Y%m%d_%H%M%S)"
+SCRIPTS_SKIPPED=0
+
+# An unchanged folder needs no replacing, which is the common case on a rebuild
+# where the scripts have not moved. This avoids the open-file problem entirely.
+if [[ -d "$SCRIPTS_DST" ]] && diff -r -q "$SCRIPTS_SRC" "$SCRIPTS_DST" >/dev/null 2>&1; then
+  echo "test_suite_scripts already matches the repo copy - left as it is."
+elif clear_scripts_dst; then
+  cp -r "$SCRIPTS_SRC" "$SCRIPTS_DST"
+
+  if [[ -d "$SCRIPTS_DST/test_suite_scripts" ]]; then
+    echo ""
+    echo "ERROR: test_suite_scripts was nested inside itself:"
+    echo "  $SCRIPTS_DST/test_suite_scripts"
+    echo "Remove the inner folder and re-run."
+    exit 1
+  fi
+
+  if [[ ! -f "$SCRIPTS_DST/run_wave_admin.ps1" ]]; then
+    echo ""
+    echo "ERROR: run_wave_admin.ps1 is missing from:"
+    echo "  $SCRIPTS_DST"
+    exit 1
+  fi
+else
+  # The build is complete and correct; only this convenience copy was skipped.
+  # Failing here would throw away a good build, so it is reported instead.
+  SCRIPTS_SKIPPED=1
+  echo ""
+  echo "The build is complete. Only the copy of test_suite_scripts into your"
+  echo "home folder was skipped - nothing else was affected."
+fi
 
 echo "Created: $REPO_DIR/test_recordings"
 echo "Created: $REPO_DIR/test_recordings_backups"
@@ -343,6 +553,39 @@ echo ""
 echo "===================================="
 echo "BUILD COMPLETE"
 echo "===================================="
+
+if (( SCRIPTS_SKIPPED == 1 )); then
+  echo ""
+  echo "===================================="
+  echo "ONE STEP LEFT - test_suite_scripts"
+  echo "===================================="
+  echo "Close whatever was holding the folder, then run this single command."
+  echo "There is no need to run the build again:"
+  echo ""
+  echo "  rm -rf \"$SCRIPTS_DST\" && cp -r \"$SCRIPTS_SRC\" \"$SCRIPTS_DST\""
+  echo ""
+fi
+
+if [[ -n "$SAVED_SSL_CONFIG" ]]; then
+  echo ""
+  echo "===================================="
+  echo "ACTION REQUIRED - HTTPS configuration"
+  echo "===================================="
+  echo "Your previous config.json contained an \"ssl\" block for HTTPS testing."
+  echo "The rebuild replaced config.json with the repository copy, which does"
+  echo "not include it. Until you restore it, the Test Runner will use the"
+  echo "certificates bundled with the test suite, signed by a different"
+  echo "certificate authority than your own - so a browser that trusted your"
+  echo "certificate will report a certificate error."
+  echo ""
+  echo "Your previous file:"
+  echo "  $SAVED_SSL_CONFIG"
+  echo ""
+  echo "To restore it, copy the \"ssl\" section from that file into:"
+  echo "  $REPO_DIR/config.json"
+  echo "then re-run run_wave_admin.ps1."
+  echo "===================================="
+fi
 echo ""
 echo "You can now verify that the Test Runner is running."
 echo ""
