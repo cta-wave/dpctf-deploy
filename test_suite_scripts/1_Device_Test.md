@@ -5,7 +5,7 @@
 **Note:** Before proceeding, and for additional details on how to record and run a test, read Phase 2 of the CTA WAVE README:  
 https://github.com/cta-wave/dpctf-deploy?tab=readme-ov-file#phase-2-test-execution-and-recording-to-be-performed-by-tester
 
-**Note:** At the end of the day it is good practice to run `docker-compose down` to stop all containers. If the Host PC restarts unexpectedly, Docker containers can sometimes be damaged. Restart the containers using `docker-compose up -d`.
+**Note:** At the end of the day it is good practice to stop the containers with `docker compose down`. Test results are written to the `results` folder outside the containers, so stopping or recreating a container does not lose data. After a Host PC restart the Docker service may not be running: if Docker reports that it cannot connect to the daemon, run `sudo service docker start` before `docker compose up -d`.
 
 **Recommendation:** After a build or rebuild, it is simplest to run your first verification test as a 1-device test using the host IP over HTTP. HTTPS/domain mode is also supported if name resolution and certificate trust are already configured correctly.
 
@@ -65,20 +65,27 @@ You only have a few seconds after starting the session to begin recording.
 
 If the test does not start, appears to stall, or does not complete normally:
 
+**Note:** Encrypted-content tests can occasionally fail or time out due to a known timing-sensitive issue in the test content itself, not a problem with your setup. If it fails or times out, retry the test several times or try a different browser before troubleshooting further.
+
 **a.** Retry the test from step 1.
 
-**b.** Restart the containers. In PowerShell as Administrator, run:
+**b.** Restart the containers. Open Ubuntu and run:
 
-`docker-compose down`  
-`docker-compose up -d`
+	cd /mnt/c/Users/<your_username>/dpctf-deploy
+	docker compose down
+	docker compose up -d
+
+If Docker reports that it cannot connect to the daemon, run `sudo service docker start` and try again.
 
 **c.** After restarting the containers, rerun the test from step 1.
+
+**d.** If the browser still cannot reach the Test Runner, re-run `run_wave_admin.ps1`. It refreshes the Windows port forwarding, which stops working whenever WSL is assigned a new IP address (common after a reboot).
 
 **d.** Try running the test using a different browser, for example Chrome, Firefox, or Edge.
 
 **e.** For additional troubleshooting assistance, or to build the test suite manually from scratch, see:
 
-https://github.com/cta-wave/dpctf-deploy/blob/master/Final_Instructions_WSL2_20241220.md
+https://github.com/cta-wave/dpctf-deploy/blob/staging/Final_Instructions_WSL2_20241220.md
 
 and
 
